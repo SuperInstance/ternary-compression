@@ -65,10 +65,18 @@ impl TernarySequence {
         TernarySequence { trits }
     }
 
+    /// Values other than -1, 0 and 1 are dropped, so the result can be shorter
+    /// than `values`. Use [`try_from_i8`](Self::try_from_i8) to catch that.
     pub fn from_i8(values: &[i8]) -> Self {
         TernarySequence {
             trits: values.iter().filter_map(|&v| Trit::from_i8(v)).collect(),
         }
+    }
+
+    /// `None` if any value is not -1, 0 or 1.
+    pub fn try_from_i8(values: &[i8]) -> Option<Self> {
+        let trits: Option<Vec<Trit>> = values.iter().map(|&v| Trit::from_i8(v)).collect();
+        trits.map(Self::new)
     }
 
     pub fn len(&self) -> usize {
@@ -101,8 +109,12 @@ impl TernarySequence {
     }
 
     /// Convert from bytes back to ternary sequence
+    ///
+    /// Stops early if `bytes` holds fewer than `trit_count` trits. Bytes of 243
+    /// and above are never written by [`to_bytes`](Self::to_bytes) and are not
+    /// rejected.
     pub fn from_bytes(bytes: &[u8], trit_count: usize) -> Self {
-        let mut trits = Vec::with_capacity(trit_count);
+        let mut trits = Vec::with_capacity(trit_count.min(bytes.len().saturating_mul(5)));
         for &byte in bytes {
             let mut remaining = byte;
             for _ in 0..5 {
@@ -220,16 +232,12 @@ impl TernaryHuffman {
         }
         let total = seq.len();
 
-        // Frequencies for tree construction: ensure all three trits are present
-        // so the code is complete and prefix-free even for skewed/degenerate input.
-        let mut freq = counts.clone();
-        for t in [Trit::Neg, Trit::Zero, Trit::Pos] {
-            freq.entry(t).or_insert(1);
-        }
-
-        let mut nodes: Vec<HuffmanNode> = freq
+        // All three trits get a leaf, so the code is complete. An absent one
+        // weighs 0, so it never takes the short code from a present one. The
+        // fixed order makes ties come out the same on every build.
+        let mut nodes: Vec<HuffmanNode> = [Trit::Neg, Trit::Zero, Trit::Pos]
             .into_iter()
-            .map(|(trit, f)| HuffmanNode::leaf(trit, f))
+            .map(|t| HuffmanNode::leaf(t, counts.get(&t).copied().unwrap_or(0)))
             .collect();
 
         // Build tree
@@ -386,8 +394,12 @@ impl DictionaryCompressor {
             })
             .collect();
 
-        // Sort by frequency * length (prioritize long, frequent patterns)
-        entries.sort_by_key(|b| std::cmp::Reverse(b.freq * b.pattern.len()));
+        // Sort by frequency * length (prioritize long, frequent patterns), then
+        // by the pattern, so the codes do not depend on `HashMap` order.
+        entries.sort_by_cached_key(|e| {
+            let digits: Vec<u8> = e.pattern.iter().map(|t| t.digit()).collect();
+            (std::cmp::Reverse(e.freq * e.pattern.len()), digits)
+        });
 
         // Assign codes
         for (i, entry) in entries.iter_mut().enumerate() {

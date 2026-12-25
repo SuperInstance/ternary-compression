@@ -9,7 +9,7 @@ Ternary data arises in quantized neural networks, agent decision logs, and balan
 - **Long runs** → RLE (pruned network layers, zero-padded tensors)
 - **Skewed distributions** → Huffman (e.g., 80% zeros, 10% +1, 10% −1)
 - **Repeated patterns** → Dictionary (structured weight blocks, periodic signals)
-- **Uniform random** → Bit packing (2 bits/trit, no further compression possible)
+- **Uniform random** → Byte packing (1.6 bits/trit, within 1% of the limit)
 
 This crate provides all four strategies with a unified `TernarySequence` type, so you can benchmark each algorithm on your data and choose the best.
 
@@ -81,11 +81,9 @@ The dictionary compressor automatically discovers frequent patterns:
 3. **Rank**: Sort by $\text{freq} \times \text{length}$ (value = total symbols covered).
 4. **Encode**: Greedy longest-match at each position.
 
-$$\text{gain}(p) = \text{freq}(p) \times (|p| - \text{code\_size})$$
-
 Dictionary entries are assigned codes starting at 3 (0, 1, 2 reserved for single trits).
 
-**Complexity**: Mining is O(n · L) where L = max pattern length. Encoding is O(n · d) where d = dictionary size. Practical dictionaries are < 1000 entries, so encoding is near-linear.
+**Complexity**: Mining is O(n · L) where L = max pattern length. Encoding is O(n · d) where d = dictionary size. Every pattern seen twice is kept, with no size limit, so d can grow with the data. Equal ranks are ordered by the pattern, so two builds from the same data give the same codes.
 
 ### Compression Statistics
 
@@ -146,7 +144,8 @@ assert!((stats.space_saving - 0.6).abs() < 0.01);
 | `Trit::to_i8()` / `from_i8()` | Convert between Trit and i8 |
 | `Trit::digit()` / `from_digit()` | Map to {0, 1, 2} for packing |
 | `TernarySequence::new(trits)` | Create from Vec<Trit> |
-| `TernarySequence::from_i8(&[i8])` | Create from raw values |
+| `TernarySequence::from_i8(&[i8])` | Create from raw values; drops anything but -1, 0, 1 |
+| `TernarySequence::try_from_i8(&[i8])` | Same, but `None` on a bad value |
 | `to_bytes()` / `from_bytes()` | 5-trits-per-byte serialization |
 | `len()`, `is_empty()`, `get(i)` | Accessors |
 
@@ -184,7 +183,7 @@ Fields: `original_trits`, `compressed_size`, `ratio`, `space_saving`.
 
 ## Architecture Notes
 
-The `TernarySequence` type is the **canonical input/output** for all algorithms. By keeping it separate from the compression algorithms, the crate allows easy composition: e.g., dictionary-compress first, then Huffman-encode the dictionary codes.
+The `TernarySequence` type is the **canonical input/output** for all algorithms. By keeping it separate from the compression algorithms, each algorithm can be tried on the same data. They do not chain: Huffman takes trits, not dictionary codes.
 
 The Huffman implementation deliberately uses `Vec<u8>` for bit storage (one byte per bit) rather than true bit-packing. This trades 8× memory overhead for simplicity and debuggability — the encoded stream is human-inspectable. For production deployment, a bit-level writer would reduce memory by 8×.
 

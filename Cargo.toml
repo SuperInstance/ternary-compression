@@ -1,11 +1,12 @@
 [package]
 repository = "https://github.com/SuperInstance/ternary-compression"
 name = "ternary-compression"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Compress ternary sequences: run-length, Huffman, and dictionary-based compression"
 keywords = ["compression", "ternary", "huffman", "run-length", "encoding"]
 categories = ["algorithms", "compression", "encoding"]
+exclude = [".github/"]
 
 [dependencies]
